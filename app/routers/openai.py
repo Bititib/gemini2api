@@ -1057,7 +1057,32 @@ async def _stream_response(prompt: str, model: str, has_tools: bool, gemini_conv
         choices=[StreamChoice(delta=StreamDelta(), finish_reason="stop")],
     )
     yield format_sse(done_chunk.model_dump())
+    yield format_sse(_stream_usage_chunk(completion_id, model_name, done_chunk.created, prompt, full_text))
     yield "data: [DONE]\n\n"
+
+
+def _stream_usage_chunk(
+    completion_id: str,
+    model_name: str,
+    created: int,
+    prompt: str,
+    output_text: str,
+) -> dict:
+    """构造 OpenAI 标准流式末尾 usage chunk（choices=[], usage={...}）。"""
+    prompt_tokens = estimate_tokens(prompt)
+    completion_tokens = estimate_tokens(output_text)
+    return {
+        "id": completion_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model_name,
+        "choices": [],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
 
 
 def _err_chunk(exc: Exception) -> str:
@@ -1253,6 +1278,7 @@ async def _stream_response_buffered(prompt: str, model: str, has_tools: bool, ge
         choices=[StreamChoice(delta=StreamDelta(), finish_reason="stop")],
     )
     yield format_sse(done_chunk.model_dump())
+    yield format_sse(_stream_usage_chunk(completion_id, model_name, done_chunk.created, prompt, text))
     yield "data: [DONE]\n\n"
 
 
