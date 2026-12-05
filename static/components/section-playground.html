@@ -29,12 +29,12 @@
                 <span class="form-hint" data-i18n="playground.hint">Enter 发送，Shift + Enter 换行</span>
             </div>
             <div class="form-group">
-                <label class="form-label" data-i18n="playground.images">图片</label>
+                <label class="form-label" data-i18n="playground.images">附件（图片 / 视频 / 音频 / 文档）</label>
                 <div id="pg-image-preview" class="pg-image-preview"></div>
                 <button type="button" class="btn btn-outline btn-sm" id="pg-image-btn">
-                    <i class="fas fa-image"></i> <span data-i18n="playground.addImage">添加图片</span>
+                    <i class="fas fa-paperclip"></i> <span data-i18n="playground.addImage">添加图片 / 视频 / 文件</span>
                 </button>
-                <input type="file" id="pg-image-input" accept="image/*" multiple hidden>
+                <input type="file" id="pg-image-input" accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.md,.json" multiple hidden>
             </div>
             <div class="flex gap-1">
                 <button class="btn btn-primary" id="pg-send">

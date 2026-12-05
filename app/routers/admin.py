@@ -77,12 +77,14 @@ async def _after_cookie_reload(account, mode: str) -> None:
 class ReloadCookiesRequest(BaseModel):
     psid: Optional[str] = None
     psidts: Optional[str] = None
+    cookies: Optional[dict[str, str]] = None
 
 
 class AddAccountRequest(BaseModel):
     psid: str
     psidts: str = ""
     label: str = ""
+    cookies: Optional[dict[str, str]] = None
 
 
 @router.post("/reload-cookies")
@@ -98,6 +100,7 @@ async def reload_cookies(request: Request, req: ReloadCookiesRequest = None):
             if account.client:
                 result = await account.client.reload_cookies(
                     psid=req.psid, psidts=req.psidts, keepalive_mode=mode,
+                    extra_cookies=req.cookies,
                 )
                 if result.get("success"):
                     await _after_cookie_reload(account, mode)
@@ -199,6 +202,7 @@ async def add_account(req: AddAccountRequest, request: Request):
             psid=req.psid,
             psidts=req.psidts,
             label=req.label,
+            extra_cookies=req.cookies,
         )
         # 新添加的账号同样按来源记保活方式（面板 / 脚本 → server）。记录按 PSID 存、删账号时不清：
         # 不记的话，删掉一个浏览器保活的账号、再用同一份 cookie 加回来，会直接继承旧的 browser ——
@@ -242,9 +246,72 @@ async def check_single_account(account_id: str):
         )
 
 
+@router.get("/accounts/{account_id}/models")
+async def get_account_models(account_id: str, refresh: bool = False):
+    """获取指定账号在 Gemini 网页端支持的模型详情（含 Chat 模式、Task 模式、已解锁与带锁模型、推理级别）。
+    refresh=true 时会主动向 Google 发起一次实时状态探测以刷新模型权限。
+    """
+    for account in account_pool.accounts:
+        if account.id == account_id:
+            if not account.client:
+                return JSONResponse(
+                    status_code=503,
+                    content={"error": {"message": "Account client not initialized", "type": "client_error"}},
+                )
+            check_res = None
+            if refresh:
+                try:
+                    check_res = await account_pool.check_account(account_id)
+                except Exception as e:
+                    logger.warning(f"Refresh account models check failed for {account_id}: {e}")
+            caps = account.client.get_model_capabilities()
+            return {
+                "account_id": account.id,
+                "label": account.label,
+                "status": account.status.value,
+                "is_healthy": bool(account.client.is_healthy),
+                "refreshed": bool(refresh),
+                "check_result": check_res,
+                **caps,
+            }
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"message": f"Account {account_id} not found", "type": "not_found"}},
+    )
+
+
 class UpdateCookiesRequest(BaseModel):
     psid: str
     psidts: str = ""
+    cookies: Optional[dict[str, str]] = None
+
+
+class UpdateKeepaliveModeRequest(BaseModel):
+    mode: str = "server"
+
+
+@router.put("/accounts/{account_id}/keepalive-mode")
+async def set_account_keepalive_mode(account_id: str, req: UpdateKeepaliveModeRequest):
+    """手动切换指定账号的保活模式（server = 服务端自动轮换保活；browser = 浏览器插件推送保活）。"""
+    mode = (req.mode or "").strip().lower()
+    if mode not in keepalive_modes.MODES:
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"message": f"Invalid mode {req.mode!r}, expected 'server' or 'browser'", "type": "invalid_request"}},
+        )
+    for account in account_pool.accounts:
+        if account.id == account_id:
+            if not account.client:
+                return JSONResponse(
+                    status_code=503,
+                    content={"error": {"message": "Account client not initialized", "type": "client_error"}},
+                )
+            _record_keepalive_mode(account, mode)
+            return {"status": "ok", "account_id": account.id, "keepalive_mode": mode}
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"message": f"Account {account_id} not found", "type": "not_found"}},
+    )
 
 
 @router.put("/accounts/{account_id}/cookies")
@@ -255,6 +322,7 @@ async def update_account_cookies(account_id: str, req: UpdateCookiesRequest, req
                 mode = _push_source(request)
                 result = await account.client.reload_cookies(
                     psid=req.psid, psidts=req.psidts, keepalive_mode=mode,
+                    extra_cookies=req.cookies,
                 )
                 if result.get("success"):
                     # 回写 accounts.json：否则面板刚救活的账号在下次重启时又拿着添加账号

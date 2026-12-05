@@ -7,15 +7,25 @@ import uuid
 
 def _content_part_to_chat_shape(part: dict) -> dict | None:
     """Responses 内容块 -> 内部（chat 兼容）内容块。input_text/output_text -> text；
-    input_image -> OpenAI 的 image_url 形状（供 extract_attachments 识别）。"""
+    input_image/input_video/input_file/input_audio -> OpenAI 兼容附件形状（供 extract_attachments 识别）。"""
     ptype = part.get("type")
     if ptype in ("input_text", "output_text"):
         return {"type": "text", "text": part.get("text", "")}
-    if ptype == "input_image":
-        url = part.get("image_url")
+    if ptype in ("input_image", "input_video"):
+        url = part.get("image_url") or part.get("video_url") or part.get("url") or ""
         if isinstance(url, dict):
             url = url.get("url", "")
         return {"type": "image_url", "image_url": {"url": url}}
+    if ptype == "input_file":
+        return {
+            "type": "file",
+            "file": {
+                "filename": part.get("filename"),
+                "file_data": part.get("file_data") or part.get("file_url") or part.get("url") or "",
+            },
+        }
+    if ptype == "input_audio":
+        return {"type": "input_audio", "input_audio": part.get("input_audio") or {}}
     return None
 
 

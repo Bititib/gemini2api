@@ -1059,70 +1059,79 @@ GEMINI_MODELS = {
     # 这一行只是兜底：心跳跑通后会被 _parse_models_from_status 采纳到的真实条目覆盖
     # （同名、同 id，capacity 换成账号级实测值）。
     "gemini-4-argon": {"id": "95a4c0abcba24364", "capacity": 2, "pro_only": True, "family": "argon", "model_number": 8},
+    "gemini-4-carbon": {"id": "797f3d0293f288ad", "capacity": 2, "pro_only": True, "family": "carbon", "model_number": 3},
 }
 
-# 对外暴露的稳定模型名（永不变，API 契约）。这 3 个恒定列出，
-# 内部按账号当前真实可用的模型动态映射（心跳认出的网页模型：3.1 Pro / 3.8 Flash /
-# 3.5 Flash-Lite），账号订阅等级/Google 灰度怎么变都不影响 API。
-# 第 4 个对外名 gemini-argon 走"心跳发现到才列"（见 _public_model_names），没有 Argon
-# 的账号不列、不路由。
-# 过去还有第 5 个 gemini-flash-thinking：它只是"flash + 思考模式"的假模型。思考现在是
-# 每个模型都有的 low/medium/high 档位（见 THINKING_LEVEL_*），这个名字就不再列出，
-# 只作为隐藏别名指向 gemini-flash（见 MODEL_ALIASES），老客户端照样能调通。
-PUBLIC_MODELS = ["gemini-pro", "gemini-flash", "gemini-flash-lite"]
+# 对外暴露的稳定模型名（与当前账号网页端真实支持的 3 个模型一一对应：4 Neon / 4 Hydrogen / Auto）。
+# 旧名 gemini-pro / gemini-flash / gemini-flash-lite 全部保留在 MODEL_ALIASES 里无缝兼容。
+PUBLIC_MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-auto"]
 # 这 3 个 family 是上面那 3 个契约公开名的唯一来源。心跳自动发现（见
 # _describe_discovered_model）**绝不允许**往这几个 family 里写东西：一条被污染/异常的
 # 心跳响应最大的危害不是多出一个模型，而是顶掉 gemini-pro 的映射、把用户请求路由到
 # 意外模型。把这几个名字的来源和"发现"彻底隔开，它就顶不掉。
 _BASE_FAMILIES = frozenset({"pro", "flash", "flash-lite"})
 _PUBLIC_FAMILY = {
+    "gemini-4-neon": "pro",
+    "gemini-4-hydrogen": "flash",
+    "gemini-auto": "flash-lite",
     "gemini-pro": "pro",
     "gemini-flash": "flash",
     "gemini-flash-lite": "flash-lite",
-    # Argon 的公开名刻意不带版本号，和上面 3 个一个规矩：Google 下次改叫 4.1 就不用再
-    # 加一个对外名字（"gemini-4-argon" 作为内部名/别名仍然可用，见 GEMINI_MODELS）。
+    # Argon / Carbon 的公开名
+    "gemini-4-argon": "argon",
     "gemini-argon": "argon",
+    "gemini-4-carbon": "carbon",
+    "gemini-carbon": "carbon",
 }
 # 每个**契约** family 的默认内部模型（账号没拉到真实模型时的兜底，按基础版）。
-# ⚠️ 这张表的键必须恰好是 _BASE_FAMILIES，一个都不能多：它是"账号没有这个 family 时
-# 照样放行"的唯一来源。3 个契约 family 每个账号都有，退兜底是安全的；心跳发现来的
-# family（argon 及将来的新 family）**只有发现到它的那个账号**有，给它配一个兜底行
-# 等于"任何账号都能路由 Argon"——混合池里 (N-1)/N 的请求会带着 Argon 的 model id
-# 发给一个没有 Argon 的账号，而那既可能是 4xx/空回复，也可能是 Google 按账号默认模型
-# 回答（HTTP 200、正文正常、客户端看不出被换了模型，见 _model_table 的 docstring）。
 _FAMILY_DEFAULT = {
     "pro": "gemini-3-pro",
     "flash": "gemini-3-flash",
     "flash-lite": "gemini-3-flash-lite",
 }
 assert set(_FAMILY_DEFAULT) == set(_BASE_FAMILIES)
-# family → 对外公开名（_PUBLIC_FAMILY 的反向表）。心跳发现到的 family 若在这里有登记，
-# 就用这个稳定名字对外暴露；没登记的（将来某个全新 family）用发现到的名字本身。
-_FAMILY_PUBLIC = {fam: name for name, fam in _PUBLIC_FAMILY.items()}
+# family → 对外公开名（优先使用账号真实网页端模型名）
+_FAMILY_PUBLIC = {
+    "pro": "gemini-4-neon",
+    "flash": "gemini-4-hydrogen",
+    "flash-lite": "gemini-auto",
+    "argon": "gemini-4-argon",
+    "carbon": "gemini-4-carbon",
+}
 
 MODEL_ALIASES = {
+    # 账号网页端新代号别名（方便直接写 4-hydrogen / 4-neon / auto / hydrogen / neon / carbon / argon）
+    "4-neon": "gemini-4-neon",
+    "4-hydrogen": "gemini-4-hydrogen",
+    "4-carbon": "gemini-4-carbon",
+    "4-argon": "gemini-4-argon",
+    "neon": "gemini-4-neon",
+    "hydrogen": "gemini-4-hydrogen",
+    "carbon": "gemini-4-carbon",
+    "argon": "gemini-4-argon",
+    "auto": "gemini-auto",
+    "gemini-argon": "gemini-4-argon",
+    "gemini-carbon": "gemini-4-carbon",
+    # 标准公开名别名 → 当前账号网页端模型名
+    "gemini-pro": "gemini-4-neon",
+    "gemini-flash": "gemini-4-hydrogen",
+    "gemini-flash-lite": "gemini-auto",
     # 旧版别名 → 公开名（再由公开名按账号动态解析），保留兼容
-    "gemini-2.5-pro": "gemini-pro",
-    "gemini-2.5-flash": "gemini-flash",
-    "gemini-2.5-pro-preview-05-06": "gemini-pro",
-    "gemini-2.5-flash-preview-04-17": "gemini-flash",
-    "gemini-2.5-flash-preview-05-20": "gemini-flash",
-    "gemini-2.0-flash": "gemini-flash",
-    "gemini-2.0-flash-lite": "gemini-flash-lite",
-    "gemini-1.5-pro": "gemini-pro",
-    "gemini-1.5-flash": "gemini-flash",
-    # 已下线的假模型 flash-thinking（"flash + 思考模式"）：**不列出、但必须继续能调**，
-    # 已经有客户端在用这些名字，绝不能让它们突然 400。一律落到 gemini-flash，思考按
-    # 档位走（请求没带思考参数就用"默认思考档位"，同 gemini-flash）。
-    # 内部名也要收：过去 gemini-3-flash-thinking* 是 GEMINI_MODELS 的真条目、可以直接调
-    # （token_pricing 也按它们归一计价），删了条目不给别名，openai/responses 的闸门会把它们
-    # 当成第三方模型 → 400。
-    "gemini-flash-thinking": "gemini-flash",
-    "gemini-2.5-flash-thinking": "gemini-flash",
-    "gemini-2.0-flash-thinking": "gemini-flash",
-    "gemini-3-flash-thinking": "gemini-flash",
-    "gemini-3-flash-thinking-plus": "gemini-flash",
-    "gemini-3-flash-thinking-advanced": "gemini-flash",
+    "gemini-2.5-pro": "gemini-4-neon",
+    "gemini-2.5-flash": "gemini-4-hydrogen",
+    "gemini-2.5-pro-preview-05-06": "gemini-4-neon",
+    "gemini-2.5-flash-preview-04-17": "gemini-4-hydrogen",
+    "gemini-2.5-flash-preview-05-20": "gemini-4-hydrogen",
+    "gemini-2.0-flash": "gemini-4-hydrogen",
+    "gemini-2.0-flash-lite": "gemini-auto",
+    "gemini-1.5-pro": "gemini-4-neon",
+    "gemini-1.5-flash": "gemini-4-hydrogen",
+    "gemini-flash-thinking": "gemini-4-hydrogen",
+    "gemini-2.5-flash-thinking": "gemini-4-hydrogen",
+    "gemini-2.0-flash-thinking": "gemini-4-hydrogen",
+    "gemini-3-flash-thinking": "gemini-4-hydrogen",
+    "gemini-3-flash-thinking-plus": "gemini-4-hydrogen",
+    "gemini-3-flash-thinking-advanced": "gemini-4-hydrogen",
 }
 # 已下线、但仍作隐藏别名可调的旧公开名。只用来派生 _DISCOVER_RESERVED_WORDS（见下）。
 _RETIRED_PUBLIC_MODELS = ("gemini-flash-thinking",)
@@ -2239,7 +2248,8 @@ class GeminiWebClient:
             cookies = self._get_cookies()
             headers = self._get_headers("GET")
             resp = await self._http.get(GEMINI_APP_EN_URL, cookies=cookies, headers=headers)
-            self._cookie_jar.update_from_response(resp)
+            if not self._detect_login_redirect(resp.text):
+                self._cookie_jar.update_from_response(resp)
 
             if resp.status_code != 200:
                 result = {
@@ -2251,15 +2261,15 @@ class GeminiWebClient:
                 }
             else:
                 body = resp.text
-                token_match = re.search(r'"SNlM0e":"([^"]+)"', body)
+                if self._detect_login_redirect(body):
+                    token_match = None
+                else:
+                    token_match = re.search(r'"SNlM0e":"([^"]+)"', body)
 
                 if token_match:
                     self._adopt_session_token(token_match.group(1), body)
                     self._healthy = True
                     await self._send_heartbeat()  # 拉取账号真实可用模型
-                else:
-                    # 与 _obtain_session_token 同一判定：健康检查循环、/check 看到登录页也要记下来
-                    self._detect_login_redirect(body)
 
                 # models_count 只认 RPC 的结果：之前还会拿 HTML 正则抓一遍模型名兜底，
                 # 而那条正则要求"数字.数字"（gemini-\d+\.\d+...），匹配不到 gemini-3-pro
@@ -2321,6 +2331,49 @@ class GeminiWebClient:
         self._push_id = _extract_push_id(body)
         self._auth_expired = False
         self._rotation_rejected_for = None
+        self._parse_html_flags(body)
+
+    def _parse_html_flags(self, body: str) -> None:
+        """从 /app 页面 HTML 提取 WIZ_global_data 的账号模型与权限特征（upsell 锁、tier、preload 状态）。"""
+        if not body:
+            return
+        flags: dict = self.__dict__.setdefault("_html_flags", {})
+        # 1) 提取 upsell（未解锁/带锁模型）：如 [["gemini-4-argon", ["chrome_sencha_upsell"]], ["gemini-4-carbon", ["chrome_chai_upsell"]]]
+        locked: set[str] = set()
+        for m in re.finditer(r'gemini-4-(?:carbon|argon)', body):
+            pos = m.start()
+            ctx = body[max(0, pos - 120):min(len(body), pos + 180)]
+            if "upsell" in ctx.lower():
+                locked.add(m.group(0))
+        flags["locked_models"] = sorted(locked)
+
+        # 2) 提取 data-bg3-relay-preload（若服务端预注入了 ViewerStatus JSON）
+        for m in re.finditer(r'<script[^>]*data-bg3-relay-preload[^>]*>(.*?)</script>', body, re.S):
+            raw_json = m.group(1).strip()
+            if not raw_json:
+                continue
+            try:
+                data = json.loads(raw_json)
+                self._extract_relay_viewer_status(data, flags)
+            except Exception:
+                pass
+
+    def _extract_relay_viewer_status(self, obj, flags: dict) -> None:
+        """递归从 Relay preload payload 中提取 ViewerStatus（availableModels / geminiModePolicy / featureGates / accountAttributes）。"""
+        if isinstance(obj, dict):
+            if "geminiModePolicy" in obj or "bardModeConfigs" in obj:
+                flags["viewer_status_modes"] = obj
+            if "canAccessRemy" in obj or "canUseTier2Quota" in obj:
+                flags["feature_gates"] = obj
+            if "isTier1ConsumerAccount" in obj or "isTier2ConsumerAccount" in obj:
+                flags["account_attributes"] = obj
+            for v in obj.values():
+                if isinstance(v, (dict, list)):
+                    self._extract_relay_viewer_status(v, flags)
+        elif isinstance(obj, list):
+            for item in obj:
+                if isinstance(item, (dict, list)):
+                    self._extract_relay_viewer_status(item, flags)
 
     @staticmethod
     def _session_cookie_pair(cookies: dict) -> tuple:
@@ -2351,8 +2404,20 @@ class GeminiWebClient:
         """/app 页面被谷歌打回了登录页 → 置 auth_expired 并返回 True。
 
         这是 auth_expired 唯一的置位点（_obtain_session_token 与 check_account 都经过这里）。
+        注意：
+        1. Google 登录页 (boq_identityfrontendauthuiserver) 的 HTML 中同样含有 "SNlM0e"，
+           必须在采用 SNlM0e 之前先检查！
+        2. 真正的 Gemini 页面 (boq_gemini-web-uiserver) 的右上角账号切换菜单里也包含一个
+           "https://accounts.google.com/ServiceLogin?..." 链接！所以只要页面已经是
+           boq_gemini-web-uiserver 且拿到了 SNlM0e，绝不能因为菜单里有 ServiceLogin 字样就误判为登录页。
         """
-        if "accounts.google.com" in body or "ServiceLogin" in body:
+        if "boq_gemini-web-uiserver" in body and '"SNlM0e":"' in body:
+            return False
+        if (
+            "boq_identityfrontendauthuiserver" in body
+            or "ServiceLogin" in body
+            or "CookieMismatch" in body
+        ):
             self._auth_expired = True
             return True
         return False
@@ -2365,20 +2430,10 @@ class GeminiWebClient:
 
             await apply_jitter("navigation")
             self._clear_session_cookies()
-            resp = await self._http.get(GOOGLE_HOME_URL, cookies=cookies, headers=headers)
-            self._cookie_jar.update_from_response(resp)
-
-            await apply_jitter("navigation")
-            self._clear_session_cookies()
-            cookies = self._get_cookies()
-            resp = await self._http.get(GEMINI_HOME_URL, cookies=cookies, headers=headers)
-            self._cookie_jar.update_from_response(resp)
-
-            await apply_jitter("navigation")
-            self._clear_session_cookies()
             cookies = self._get_cookies()
             resp = await self._http.get(GEMINI_APP_EN_URL, cookies=cookies, headers=headers)
-            self._cookie_jar.update_from_response(resp)
+            if not self._detect_login_redirect(resp.text):
+                self._cookie_jar.update_from_response(resp)
 
             if resp.status_code != 200:
                 msg = f"Gemini returned HTTP {resp.status_code}"
@@ -2388,13 +2443,16 @@ class GeminiWebClient:
                 return
 
             body = resp.text
-            token_match = re.search(r'"SNlM0e":"([^"]+)"', body)
+            if self._detect_login_redirect(body):
+                token_match = None
+            else:
+                token_match = re.search(r'"SNlM0e":"([^"]+)"', body)
             if token_match:
                 self._adopt_session_token(token_match.group(1), body)
                 logger.info("Session token acquired")
             else:
                 self._session_token = ""
-                if self._detect_login_redirect(body):
+                if self._auth_expired:
                     msg = "Cookie expired - redirected to Google login page"
                 elif len(body) < 1000:
                     msg = f"Invalid response (body too short: {len(body)} bytes)"
@@ -2771,6 +2829,195 @@ class GeminiWebClient:
                 names.append(public)
         return names
 
+    def get_model_capabilities(self) -> dict:
+        """返回当前账号的完整网页端模型矩阵（Chat 模式、Task/Remy 模式、推理级别、可用与未解锁状态）。"""
+        flags = self.__dict__.get("_html_flags") or {}
+        fam_map = self.__dict__.get("_family_model") or {}
+        discovered = self.__dict__.get("_discovered_models") or {}
+        avail_set = set(self._public_model_names())
+        locked_from_html = set(flags.get("locked_models") or [])
+
+        # 判定账号订阅层级（Tier）
+        policy_name = str(flags.get("policy_name") or "")
+        attrs = flags.get("account_attributes") or {}
+        gates = flags.get("feature_gates") or {}
+        caps = {GEMINI_MODELS[n]["capacity"] for n in fam_map.values() if n in GEMINI_MODELS}
+        max_cap = max(caps) if caps else 1
+
+        if attrs.get("isTier2ConsumerAccount") or gates.get("canUseTier2Quota") or "ultra" in policy_name.lower() or max_cap >= 4:
+            tier = "ultra"
+            tier_label = "Gemini Ultra / Tier 2"
+        elif (
+            attrs.get("isTier1ConsumerAccount")
+            or attrs.get("isTierNeonConsumerAccount")
+            or gates.get("canUseTierNeonQuota")
+            or "advanced" in policy_name.lower()
+            or "pro" in policy_name.lower()
+            or max_cap >= 2
+            or "carbon" in fam_map
+            or "argon" in fam_map
+        ):
+            tier = "pro"
+            tier_label = "Gemini Advanced / Pro"
+        else:
+            tier = "free"
+            tier_label = "普通账号 (Free Tier)"
+
+        # Task 模式（网页端 MODE_PICKER_HOST_REMY / Agent & Task 模式）可用性
+        can_access_remy = gates.get("canAccessRemy")
+        if can_access_remy is None:
+            task_mode_enabled = tier in ("pro", "ultra") or "carbon" in fam_map or "argon" in fam_map
+        else:
+            task_mode_enabled = bool(can_access_remy)
+
+        thinking_levels = [
+            {"id": "low", "web_id": "THINKING_LEVEL_STANDARD", "label": "标准 / 低 (low)", "code": THINKING_LEVEL_LOW},
+            {"id": "medium", "web_id": "THINKING_LEVEL_MEDIUM", "label": "中等 (medium)", "code": THINKING_LEVEL_MEDIUM},
+            {"id": "high", "web_id": "THINKING_LEVEL_EXTENDED", "label": "深入 / 高 (high)", "code": THINKING_LEVEL_HIGH},
+        ]
+
+        # 网页版完整模型目录（按网页端菜单顺序）
+        catalog = [
+            {
+                "id": "gemini-auto",
+                "web_name": "Auto",
+                "web_title": "Auto (Otomatis / 自动)",
+                "description": "Adapts to your needs (根据需求自动适配)",
+                "family": "flash-lite",
+                "internal_id": GEMINI_MODELS.get(fam_map.get("flash-lite", "gemini-3-flash-lite"), {}).get("id", "cf41b0e0dd7d53e5"),
+                "hosts": ["chat", "task"],
+                "supports_thinking_levels": False,
+                "default_unlocked": True,
+                "lock_reason": "",
+            },
+            {
+                "id": "gemini-4-hydrogen",
+                "web_name": "4 Hydrogen",
+                "web_title": "Everyday help (Bantuan sehari-hari / 日常协助)",
+                "description": "4 Hydrogen — 快速低延迟日常对话与多媒体处理",
+                "family": "flash",
+                "internal_id": GEMINI_MODELS.get(fam_map.get("flash", "gemini-3-flash"), {}).get("id", "fbb127bbb056c959"),
+                "hosts": ["chat", "task"],
+                "supports_thinking_levels": True,
+                "default_unlocked": True,
+                "lock_reason": "",
+            },
+            {
+                "id": "gemini-4-neon",
+                "web_name": "4 Neon",
+                "web_title": "Deeper analysis (Analisis lebih dalam / 深度分析)",
+                "description": "4 Neon — 深度推理与复杂分析（支持 Tingkat penalaran 思考级别调节）",
+                "family": "pro",
+                "internal_id": GEMINI_MODELS.get(fam_map.get("pro", "gemini-3-pro"), {}).get("id", "9d8ca3786ebdfbea"),
+                "hosts": ["chat", "task"],
+                "supports_thinking_levels": True,
+                "default_unlocked": True,
+                "lock_reason": "",
+            },
+            {
+                "id": "gemini-4-carbon",
+                "web_name": "4 Carbon",
+                "web_title": "Code & complex work (Kode & tugas rumit / 代码与复杂任务)",
+                "description": "4 Carbon — 高阶代码编写与复杂任务模型（Task 模式主力模型）",
+                "family": "carbon",
+                "internal_id": (discovered.get("gemini-4-carbon") or GEMINI_MODELS.get("gemini-4-carbon") or {}).get("id", "797f3d0293f288ad"),
+                "hosts": ["chat", "task"],
+                "supports_thinking_levels": True,
+                "default_unlocked": False,
+                "lock_reason": "普通账号未解锁（网页端带锁 🔒，需升级 Google AI Pro / Advanced 订阅）",
+            },
+            {
+                "id": "gemini-4-argon",
+                "web_name": "4 Argon",
+                "web_title": "4 Argon (Ultra / 高阶研究与复杂推理)",
+                "description": "4 Argon — 旗舰级高阶推理与复杂任务模型",
+                "family": "argon",
+                "internal_id": (discovered.get("gemini-4-argon") or GEMINI_MODELS.get("gemini-4-argon") or {}).get("id", "95a4c0abcba24364"),
+                "hosts": ["chat", "task"],
+                "supports_thinking_levels": True,
+                "default_unlocked": False,
+                "lock_reason": "普通账号未解锁（需升级 Google AI Pro / Ultra 订阅）",
+            },
+        ]
+
+        # 补充心跳中可能额外发现的其他新模型
+        known_ids = {item["id"] for item in catalog}
+        for fam, internal_name in fam_map.items():
+            pub_name = _FAMILY_PUBLIC.get(fam) or internal_name
+            if pub_name not in known_ids:
+                info = discovered.get(internal_name) or GEMINI_MODELS.get(internal_name) or {}
+                catalog.append({
+                    "id": pub_name,
+                    "web_name": pub_name,
+                    "web_title": f"Discovered ({pub_name})",
+                    "description": "从账号心跳动态发现的模型",
+                    "family": fam,
+                    "internal_id": info.get("id", ""),
+                    "hosts": ["chat", "task"],
+                    "supports_thinking_levels": True,
+                    "default_unlocked": True,
+                    "lock_reason": "",
+                })
+
+        models_detail = []
+        for item in catalog:
+            mid = item["id"]
+            fam = item["family"]
+            is_unlocked = (
+                (mid in avail_set or fam in fam_map or item["default_unlocked"])
+                and mid not in locked_from_html
+            )
+            if not item["default_unlocked"] and fam not in fam_map and mid not in avail_set:
+                is_unlocked = False
+            status = "available" if is_unlocked else "locked"
+            models_detail.append({
+                "id": mid,
+                "web_name": item["web_name"],
+                "web_title": item["web_title"],
+                "description": item["description"],
+                "family": fam,
+                "internal_id": item["internal_id"],
+                "available": is_unlocked,
+                "locked": not is_unlocked,
+                "status": status,
+                "lock_reason": "" if is_unlocked else item["lock_reason"],
+                "modes": {
+                    "chat": is_unlocked and ("chat" in item["hosts"]),
+                    "task": is_unlocked and task_mode_enabled and ("task" in item["hosts"]),
+                },
+                "supports_thinking_levels": item["supports_thinking_levels"],
+                "thinking_levels": [lvl["id"] for lvl in thinking_levels] if item["supports_thinking_levels"] else [],
+            })
+
+        return {
+            "tier": tier,
+            "tier_label": tier_label,
+            "policy_name": policy_name or ("launch_free_policy" if tier == "free" else "paid_policy"),
+            "capacity": max_cap,
+            "modes": {
+                "chat": {
+                    "id": "MODE_PICKER_HOST_CHAT",
+                    "label": "Chat 对话模式",
+                    "available": True,
+                    "description": "标准网页对话模式（支持 Auto / 4 Hydrogen / 4 Neon 等已解锁模型）",
+                },
+                "task": {
+                    "id": "MODE_PICKER_HOST_REMY",
+                    "label": "Task 任务模式 (Remy / Agent)",
+                    "available": task_mode_enabled,
+                    "description": (
+                        "复杂多步任务与代码代理模式已解锁"
+                        if task_mode_enabled
+                        else "普通账号受限（4 Carbon 代码与复杂任务带锁 🔒，可通过 4 Neon + @think=high 深度推理替代）"
+                    ),
+                },
+            },
+            "thinking_levels": thinking_levels,
+            "models": models_detail,
+            "available_models": [m["id"] for m in models_detail if m["available"]],
+            "locked_models": [m["id"] for m in models_detail if m["locked"]],
+        }
+
     def _adopt_discovered_models(self, entries: list, caps: set) -> dict[str, str]:
         """把心跳里"表外"的模型条目按白名单采纳，返回 {family: 内部名}。
 
@@ -2840,6 +3087,9 @@ class GeminiWebClient:
                     except (json.JSONDecodeError, ValueError):
                         continue
                     models_list = body[15] if isinstance(body, list) and len(body) > 15 else None
+                    if isinstance(body, list) and len(body) > 24 and isinstance(body[24], list) and body[24]:
+                        if isinstance(body[24][0], str):
+                            self.__dict__.setdefault("_html_flags", {})["policy_name"] = body[24][0]
                     if not isinstance(models_list, list):
                         continue
                     discovered = []
@@ -3814,7 +4064,8 @@ class GeminiWebClient:
             logger.warning("Cookie reload failed; kept the previous cookies (account stays unhealthy)")
 
     async def reload_cookies(self, psid: str | None = None, psidts: str | None = None, *,
-                             keepalive_mode: str | None = None) -> dict:
+                             keepalive_mode: str | None = None,
+                             extra_cookies: dict[str, str] | None = None) -> dict:
         """换上 cookie 并重新取会话：要么换上新会话，要么原样不动（见 _restore_session_state）。
 
         keepalive_mode：这份 cookie 由谁保活，admin 接口按请求来源算好传进来（keepalive_modes.
@@ -3823,14 +4074,15 @@ class GeminiWebClient:
         就会拿浏览器正在用的 PSIDTS 调 RotateCookies、把浏览器顶下线。自愈等内部调用不传。
         """
         if keepalive_mode != keepalive_modes.MODE_BROWSER:
-            return await self._reload_cookies(psid, psidts)
+            return await self._reload_cookies(psid, psidts, extra_cookies=extra_cookies)
         self._browser_pushes_in_flight += 1
         try:
-            return await self._reload_cookies(psid, psidts)
+            return await self._reload_cookies(psid, psidts, extra_cookies=extra_cookies)
         finally:
             self._browser_pushes_in_flight -= 1
 
-    async def _reload_cookies(self, psid: str | None, psidts: str | None) -> dict:
+    async def _reload_cookies(self, psid: str | None, psidts: str | None, *,
+                              extra_cookies: dict[str, str] | None = None) -> dict:
         # F4（issue #11）：先快照重载前的会话状态。reload 的语义应是"要么换上新会话、
         # 要么原样不动"：旧实现在任何网络操作之前就无条件 self._healthy = False，失败返回
         # 路径却从不恢复，于是一次失败的刷新（面板误填 cookie、Google 临时 5xx、多账号池里
@@ -3851,15 +4103,28 @@ class GeminiWebClient:
         self._healthy = False
         self._last_reload_error = ""
 
+        # 先快照旧 jar 中的全量 cookie，以便失败回滚
+        prev_jar_cookies = dict(self._cookie_jar.get_all()) if self._cookie_jar else {}
+
         try:
             # Recreate HTTP session to avoid accumulated cookie conflicts
             if self._http:
                 await self._http.close()
             self._http = AsyncSession(impersonate=self._current_target, timeout=60)
 
+            # 清空磁盘/内存中上一次失败请求从登录页/重定向抓回来的脏伴生 Cookie（如过期的 3PSID / 1PSIDCC），
+            # 否则脏的 __Secure-3PSID 与新的 __Secure-1PSID 冲突会直接触发 Google 的 CookieMismatch -> ServiceLogin
+            if self._cookie_jar is not None:
+                self._cookie_jar.clear()
+
             self._cookie_jar.set("__Secure-1PSID", self._psid)
             if self._psidts:
                 self._cookie_jar.set("__Secure-1PSIDTS", self._psidts)
+            if isinstance(extra_cookies, dict):
+                logger.info(f"Applying {len(extra_cookies)} extra cookies from plugin: {sorted(extra_cookies.keys())}")
+                for ck_name, ck_val in extra_cookies.items():
+                    if ck_name and ck_val and not ck_name.startswith("__Host-"):
+                        self._cookie_jar.set(ck_name, ck_val, secure=ck_name.startswith("__Secure"))
 
             await self._obtain_session_token()
             if self._session_token:

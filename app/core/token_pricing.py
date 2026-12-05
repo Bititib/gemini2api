@@ -29,6 +29,11 @@ logger = logging.getLogger(__name__)
 
 # 公开模型名 -> (输入价, 输出价)，单位 USD / 百万 token
 DEFAULT_TOKEN_PRICES: dict[str, tuple[float, float]] = {
+    "gemini-4-neon": (2.00, 12.00),         # Deeper analysis (4 Neon)
+    "gemini-4-hydrogen": (0.75, 3.75),      # Everyday help (4 Hydrogen)
+    "gemini-auto": (0.30, 2.50),            # Auto (Adapts to your needs)
+    "gemini-4-carbon": (2.00, 10.00),       # Code & complex work (4 Carbon)
+    "gemini-4-argon": (2.00, 10.00),        # 4 Argon
     "gemini-pro": (2.00, 12.00),            # 官方 SKU: gemini-3.1-pro-preview（≤200k 档）
     "gemini-flash": (0.75, 3.75),           # 官方 SKU: gemini-3.8-flash
     "gemini-flash-lite": (0.30, 2.50),      # 官方 SKU: gemini-3.5-flash-lite

@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 UPLOAD_URL = "https://content-push.googleapis.com/upload"
 
-MAX_REMOTE_SIZE = 20 * 1024 * 1024  # 远程 URL 下载上限 20MB
+MAX_REMOTE_SIZE = 100 * 1024 * 1024  # 远程 URL 下载上限 100MB（支持视频/音频/PDF 等大附件）
 MAX_REMOTE_REDIRECTS = 5  # 手动跟随重定向的最大跳数，防 SSRF 重定向链绕过
 
 

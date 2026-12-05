@@ -149,15 +149,32 @@ def _parse_contents(contents):
             inline = getattr(part, "inline_data", None)
             if inline and isinstance(inline, dict):
                 import base64
+                from app.utils.prompt import _ext_for_mime, _prefix_for_mime
                 mime = inline.get("mime_type") or inline.get("mimeType") or "image/png"
                 raw = inline.get("data", "")
                 try:
                     data = base64.b64decode(raw) if isinstance(raw, str) else raw
                 except Exception:
                     continue
-                ext = mime.split("/")[-1] if "/" in mime else "bin"
-                attachments.append({"data": data, "filename": f"image_{idx}.{ext}", "mime": mime})
+                ext = _ext_for_mime(mime)
+                prefix = _prefix_for_mime(mime)
+                attachments.append({"data": data, "filename": f"{prefix}_{idx}.{ext}", "mime": mime})
                 idx += 1
+            file_data = getattr(part, "file_data", None)
+            if file_data and isinstance(file_data, dict):
+                from app.utils.prompt import _ext_for_mime, _prefix_for_mime, _parse_image_url
+                uri = file_data.get("file_uri") or file_data.get("fileUri") or file_data.get("url") or ""
+                mime = file_data.get("mime_type") or file_data.get("mimeType") or ""
+                if isinstance(uri, str) and uri:
+                    att = _parse_image_url(uri, idx)
+                    if att:
+                        if mime and not att.get("mime"):
+                            att["mime"] = mime
+                            ext = _ext_for_mime(mime)
+                            prefix = _prefix_for_mime(mime)
+                            att["filename"] = f"{prefix}_{idx}.{ext}"
+                        attachments.append(att)
+                        idx += 1
     return messages, attachments
 
 
@@ -165,6 +182,11 @@ def _parse_contents(contents):
 # 直接把它显示给用户 —— 全给空串等于那一栏集体变空白。认不出的名字（心跳发现来的新
 # family）不编描述，只说它来自账号发现，别替 Google 吹性能。
 _MODEL_DESCRIPTIONS = {
+    "gemini-4-neon": "Deeper analysis (4 Neon), for complex reasoning and long tasks",
+    "gemini-4-hydrogen": "Everyday help (4 Hydrogen), fast model with low latency",
+    "gemini-auto": "Auto (Adapts to your needs), lightest and fastest routing model",
+    "gemini-4-carbon": "Code & complex work (4 Carbon), listed only when an account has it",
+    "gemini-4-argon": "4 Argon, for complex tasks; listed only when an account actually has it",
     "gemini-pro": "Most capable model, for complex reasoning and long tasks",
     "gemini-flash": "Fast model with low latency, for interactive use",
     "gemini-flash-lite": "Lightest and fastest model; still available when Pro/Flash are rate-limited",
@@ -253,7 +275,7 @@ async def generate_content(model: str, req: GeminiRequest, request: Request):
         if gem_info:
             gem_id = gem_info.get("gem_id")
             gem_account_id = gem_info.get("account_id") or None
-            model = gem_info.get("base_model") or "gemini-pro"
+            model = gem_info.get("base_model") or "gemini-4-neon"
 
     ensure_model_allowed(requested_model, model)
 
@@ -376,7 +398,7 @@ async def stream_generate_content(model: str, req: GeminiRequest, request: Reque
         if gem_info:
             gem_id = gem_info.get("gem_id")
             gem_account_id = gem_info.get("account_id") or None
-            model = gem_info.get("base_model") or "gemini-pro"
+            model = gem_info.get("base_model") or "gemini-4-neon"
 
     ensure_model_allowed(requested_model, model)
 

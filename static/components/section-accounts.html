@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="components/section-accounts.css?v=4">
+<link rel="stylesheet" href="components/section-accounts.css?v=5">
 <!-- Accounts Section -->
 <section id="accounts" class="section" aria-labelledby="accounts-title">
     <div class="section-header">
@@ -32,6 +32,11 @@
                 <input type="text" id="add-label" class="form-control" data-i18n-placeholder="accounts.labelPlaceholder" placeholder="例如: 主账号">
             </div>
             <div class="form-group">
+                <label for="add-raw-cookie">完整 Cookie 粘贴导入（推荐：无痕窗口 F12 复制整串 Cookie 或 JSON，自动提取全套 30+ 字段并启用服务端自动轮换保活）</label>
+                <textarea id="add-raw-cookie" class="form-control" rows="3" placeholder="可直接粘贴 请求头 Cookie: SID=...; __Secure-1PSID=...; 或 EditThisCookie 导出的 JSON 数组，下方两个字段会自动填充"></textarea>
+                <small id="add-raw-cookie-status" class="text-muted" style="display:block; margin-top:0.25rem;"></small>
+            </div>
+            <div class="form-group">
                 <label for="add-psid">__Secure-1PSID <span class="required">*</span></label>
                 <input type="text" id="add-psid" class="form-control" data-i18n-placeholder="accounts.psidPlaceholder" placeholder="输入 __Secure-1PSID" required>
             </div>
@@ -58,6 +63,11 @@
         </div>
         <div class="modal-body">
             <div class="form-group">
+                <label for="update-raw-cookie">完整 Cookie 粘贴导入（推荐：无痕窗口 F12 网络面板复制请求头整串 Cookie 或 JSON，提交后自动切换为「服务端自动轮换保活」）</label>
+                <textarea id="update-raw-cookie" class="form-control" rows="4" placeholder="粘贴整串 Cookie（如 SID=xxx; __Secure-1PSID=xxx; __Secure-1PSIDTS=xxx...）或 cURL / JSON 数组，下方字段将自动填充"></textarea>
+                <small id="update-raw-cookie-status" class="text-muted" style="display:block; margin-top:0.25rem;"></small>
+            </div>
+            <div class="form-group">
                 <label for="update-psid">__Secure-1PSID <span class="required">*</span></label>
                 <input type="text" id="update-psid" class="form-control" data-i18n-placeholder="accounts.newPsidPlaceholder" placeholder="输入新的 __Secure-1PSID" required>
             </div>
@@ -69,6 +79,27 @@
         <div class="modal-footer">
             <button class="btn btn-secondary modal-cancel" data-i18n="confirm.cancel">取消</button>
             <button class="btn btn-primary" id="confirmUpdateCookie" data-i18n="accounts.confirmUpdate">确认更新</button>
+        </div>
+    </div>
+</div>
+
+<!-- Account Models & Task Mode Modal -->
+<div id="accountModelsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="accountModelsTitle">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h3 id="accountModelsTitle">账号网页端模型与 Task 模式详情</h3>
+            <button class="modal-close" id="closeAccountModelsModal" aria-label="Close">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="modal-body" id="accountModelsBody">
+            <!-- Populated dynamically by app.js -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-outline" id="refreshAccountModelsBtn">
+                <i class="fas fa-sync-alt"></i> 实时探测刷新
+            </button>
+            <button class="btn btn-secondary" id="closeAccountModelsFooterBtn" data-i18n="common.close">关闭</button>
         </div>
     </div>
 </div>

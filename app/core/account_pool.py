@@ -369,8 +369,17 @@ class AccountPool:
         )
         self._accounts.append(account)
 
-    async def _init_account_client(self, account: Account):
+    async def _init_account_client(self, account: Account, extra_cookies: dict[str, str] | None = None):
         client = GeminiWebClient(psid=account.psid, psidts=account.psidts)
+        if isinstance(extra_cookies, dict) and extra_cookies:
+            from app.core.fingerprint.cookie_jar import PersistentCookieJar
+            jar = PersistentCookieJar(account.psid)
+            jar.set("__Secure-1PSID", account.psid)
+            if account.psidts:
+                jar.set("__Secure-1PSIDTS", account.psidts)
+            for ck_name, ck_val in extra_cookies.items():
+                if ck_name and ck_val and not ck_name.startswith("__Host-"):
+                    jar.set(ck_name, ck_val, secure=ck_name.startswith("__Secure"))
         await client.initialize()
         account.client = client
         if client.is_healthy:
@@ -905,7 +914,7 @@ class AccountPool:
                 return a
         return available[0]
 
-    async def add_account(self, psid: str, psidts: str, label: str = "") -> Account:
+    async def add_account(self, psid: str, psidts: str, label: str = "", extra_cookies: dict[str, str] | None = None) -> Account:
         # 用单调计数器生成 id，删除中间账号后也绝不撞号（不再用易撞号的 len()）。
         self._sync_id_seq()
         account_id = f"account-{self._next_id_seq}"
@@ -916,7 +925,7 @@ class AccountPool:
             psidts=psidts.strip().strip('"').strip("'").rstrip(";"),
             label=label or account_id,
         )
-        await self._init_account_client(account)
+        await self._init_account_client(account, extra_cookies=extra_cookies)
         self._accounts.append(account)
         self._save_to_file()
         return account
@@ -980,7 +989,13 @@ class AccountPool:
                         account.consecutive_failures += 1
                         if account.consecutive_failures >= 3:
                             account.status = AccountStatus.EXPIRED
-                    return {**result, "account_id": account.id, "status": account.status.value}
+                    return {
+                        **result,
+                        "account_id": account.id,
+                        "label": account.label,
+                        "status": account.status.value,
+                        "model_capabilities": account.client.get_model_capabilities(),
+                    }
                 return {"valid": False, "error": "No client", "account_id": account.id}
         raise ValueError(f"Account {account_id} not found")
 
@@ -1136,8 +1151,9 @@ class AccountPool:
                 # 安全摘要，不含上游原文（见 _error_summary）；会话失效时补上原因（见上）
                 "last_error": last_error,
                 "last_error_at": a.last_error_at.isoformat() if a.last_error_at else None,
-                "models": self.models if a.client else [],
-                "models_count": len(self.models) if a.client else 0,
+                "models": a.client.models if (a.client and a.client.models) else (self.models if a.client else []),
+                "models_count": len(a.client.models if (a.client and a.client.models) else (self.models if a.client else [])),
+                "model_capabilities": a.client.get_model_capabilities() if a.client else None,
                 # browser = cookie 由浏览器保活插件推送、服务端不轮换；server = 服务端轮换（默认）
                 "keepalive_mode": _keepalive_mode(a),
             })

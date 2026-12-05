@@ -12,8 +12,28 @@ _MIME_EXT = {
     "image/gif": "gif",
     "image/heic": "heic",
     "image/heif": "heif",
+    "video/mp4": "mp4",
+    "video/webm": "webm",
+    "video/quicktime": "mov",
+    "video/x-msvideo": "avi",
+    "video/x-matroska": "mkv",
+    "video/mpeg": "mpeg",
+    "video/3gpp": "3gp",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/ogg": "ogg",
+    "audio/flac": "flac",
+    "audio/aac": "aac",
+    "audio/mp4": "m4a",
+    "audio/webm": "weba",
     "application/pdf": "pdf",
     "text/plain": "txt",
+    "text/csv": "csv",
+    "text/markdown": "md",
+    "text/html": "html",
+    "application/json": "json",
 }
 
 
@@ -142,11 +162,29 @@ def build_prompt_from_messages(messages: list[dict], system: str | None = None,
 
 
 def _ext_for_mime(mime: str) -> str:
-    return _MIME_EXT.get((mime or "").lower(), "bin")
+    low = (mime or "").lower().strip()
+    if low in _MIME_EXT:
+        return _MIME_EXT[low]
+    if "/" in low:
+        sub = low.split("/", 1)[1].split(";", 1)[0].strip()
+        if sub.isalnum() and len(sub) <= 8:
+            return sub
+    return "bin"
 
 
-def _parse_image_url(url: str, index: int) -> dict | None:
-    """把一个 image_url 解析成 attachment 描述。
+def _prefix_for_mime(mime: str) -> str:
+    low = (mime or "").lower()
+    if low.startswith("video/"):
+        return "video"
+    if low.startswith("audio/"):
+        return "audio"
+    if low.startswith("image/"):
+        return "image"
+    return "file"
+
+
+def _parse_image_url(url: str, index: int, custom_filename: str | None = None) -> dict | None:
+    """把一个 image_url / video_url / file_url 解析成 attachment 描述。
     data URI -> {data: bytes, filename, mime}
     http(s)  -> {url, filename, mime}
     其它忽略。
@@ -160,15 +198,20 @@ def _parse_image_url(url: str, index: int) -> dict | None:
             data = base64.b64decode(m.group("b64"))
         except Exception:
             return None
-        return {"data": data, "filename": f"image_{index}.{_ext_for_mime(mime)}", "mime": mime}
+        prefix = _prefix_for_mime(mime)
+        fname = custom_filename or f"{prefix}_{index}.{_ext_for_mime(mime)}"
+        return {"data": data, "filename": fname, "mime": mime}
     if url.startswith("http://") or url.startswith("https://"):
-        return {"url": url, "filename": f"image_{index}", "mime": ""}
+        fname = custom_filename or f"attachment_{index}"
+        return {"url": url, "filename": fname, "mime": ""}
     return None
 
 
 def extract_attachments(messages: list[dict]) -> list[dict]:
-    """从 messages 的 content 数组里提取图片/文件附件。
-    支持 OpenAI（image_url）和 Claude（image.source）两种格式。
+    """从 messages 的 content 数组里提取图片/视频/音频/文件附件。
+    支持：
+    - OpenAI: image_url / video_url / input_audio / file
+    - Claude: image.source / document.source / video.source
     返回 [{data|url, filename, mime}, ...]，无附件返回 []。
     纯文本路径不受影响（content 为 str 时直接跳过）。
     """
@@ -182,30 +225,69 @@ def extract_attachments(messages: list[dict]) -> list[dict]:
             if not isinstance(block, dict):
                 continue
             btype = block.get("type")
-            # OpenAI: {"type":"image_url","image_url":{"url":...}}
-            if btype == "image_url":
-                url = block.get("image_url", {})
-                url = url.get("url") if isinstance(url, dict) else url
-                att = _parse_image_url(url, idx)
+            # OpenAI: {"type":"image_url","image_url":{"url":...}} 或 {"type":"video_url","video_url":{"url":...}}
+            if btype in ("image_url", "video_url", "audio_url", "file_url"):
+                url_obj = block.get(btype) or block.get("image_url") or block.get("video_url") or block.get("url") or {}
+                custom_name = url_obj.get("filename") if isinstance(url_obj, dict) else block.get("filename")
+                url = url_obj.get("url") if isinstance(url_obj, dict) else url_obj
+                att = _parse_image_url(url, idx, custom_filename=custom_name)
                 if att:
                     attachments.append(att)
                     idx += 1
-            # Claude: {"type":"image","source":{"type":"base64","media_type":...,"data":...}}
-            #         {"type":"image","source":{"type":"url","url":...}}
-            elif btype == "image":
+            # OpenAI input_audio: {"type":"input_audio","input_audio":{"data":"<b64>","format":"mp3|wav"}}
+            elif btype == "input_audio":
+                aud = block.get("input_audio", {})
+                if isinstance(aud, dict) and aud.get("data"):
+                    fmt = (aud.get("format") or "mp3").lower().strip(".")
+                    mime = "audio/wav" if fmt == "wav" else f"audio/{fmt}"
+                    try:
+                        data = base64.b64decode(aud["data"])
+                    except Exception:
+                        continue
+                    attachments.append({"data": data, "filename": f"audio_{idx}.{fmt}", "mime": mime})
+                    idx += 1
+            # OpenAI file: {"type":"file","file":{"filename":"a.mp4","file_data":"data:video/mp4;base64,..." 或裸 b64}}
+            elif btype == "file":
+                fobj = block.get("file", {})
+                if not isinstance(fobj, dict):
+                    continue
+                fname = fobj.get("filename")
+                fdata = fobj.get("file_data") or fobj.get("url") or fobj.get("data") or ""
+                if isinstance(fdata, str) and fdata:
+                    att = _parse_image_url(fdata, idx, custom_filename=fname)
+                    if att:
+                        attachments.append(att)
+                        idx += 1
+                    else:
+                        try:
+                            raw_bytes = base64.b64decode(fdata)
+                            mime = fobj.get("mime_type") or fobj.get("media_type") or "application/octet-stream"
+                            attachments.append({
+                                "data": raw_bytes,
+                                "filename": fname or f"file_{idx}.{_ext_for_mime(mime)}",
+                                "mime": mime,
+                            })
+                            idx += 1
+                        except Exception:
+                            pass
+            # Claude: {"type":"image"|"document"|"video","source":{"type":"base64"|"url","media_type":...,"data":...}}
+            elif btype in ("image", "document", "video", "audio"):
                 src = block.get("source", {})
                 if not isinstance(src, dict):
                     continue
                 if src.get("type") == "base64":
-                    mime = src.get("media_type", "image/png")
+                    default_mime = "application/pdf" if btype == "document" else ("video/mp4" if btype == "video" else "image/png")
+                    mime = src.get("media_type") or default_mime
                     try:
                         data = base64.b64decode(src.get("data", ""))
                     except Exception:
                         continue
-                    attachments.append({"data": data, "filename": f"image_{idx}.{_ext_for_mime(mime)}", "mime": mime})
+                    prefix = _prefix_for_mime(mime)
+                    fname = block.get("filename") or f"{prefix}_{idx}.{_ext_for_mime(mime)}"
+                    attachments.append({"data": data, "filename": fname, "mime": mime})
                     idx += 1
                 elif src.get("type") == "url":
-                    att = _parse_image_url(src.get("url", ""), idx)
+                    att = _parse_image_url(src.get("url", ""), idx, custom_filename=block.get("filename"))
                     if att:
                         attachments.append(att)
                         idx += 1

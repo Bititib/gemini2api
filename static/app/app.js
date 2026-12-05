@@ -308,8 +308,12 @@ function _accountHealthRow(account) {
 // （浏览器和服务端共用同一个谷歌会话，两边各自轮换会互相把对方顶下线）。默认的服务端轮换
 // 不加任何东西；老后端没有 keepalive_mode 字段同样不显示。前导空格把它和前面的行内元素隔开。
 function _accountKeepaliveTag(account) {
-    if (account?.keepalive_mode !== 'browser') return '';
-    return ` <span class="badge badge-info keepalive-tag" title="${escapeAttr(t('accounts.keepaliveBrowserHint'))}">${escapeHtml(t('accounts.keepaliveBrowser'))}</span>`;
+    const mode = account?.keepalive_mode || 'server';
+    const idEsc = escapeAttr(account?.id || '');
+    if (mode === 'browser') {
+        return ` <span class="badge badge-info keepalive-tag" data-toggle-keepalive="${idEsc}" data-current-mode="browser" style="cursor:pointer;" title="${escapeAttr(t('accounts.keepaliveBrowserHint') + '（点击可切换为服务端自动轮换保活）')}"><i class="fas fa-plug"></i> ${escapeHtml(t('accounts.keepaliveBrowser'))}</span>`;
+    }
+    return ` <span class="badge badge-success keepalive-tag" data-toggle-keepalive="${idEsc}" data-current-mode="server" style="cursor:pointer;" title="当前由服务端后台自动调用 RotateCookies 轮换保活（点击可切换为浏览器插件保活）"><i class="fas fa-sync-alt"></i> 服务端轮换保活</span>`;
 }
 
 function renderAccountStatusGrid(accounts) {
@@ -352,21 +356,27 @@ function renderAccountStatusGrid(accounts) {
     `).join('');
 }
 
+const _WEB_MODEL_LABELS = {
+    'gemini-4-hydrogen': 'gemini-4-hydrogen (网页: 4 Hydrogen - Everyday help)',
+    'gemini-4-neon': 'gemini-4-neon (网页: 4 Neon - Deeper analysis)',
+    'gemini-auto': 'gemini-auto (网页: Auto - Adapts to your needs)',
+    'gemini-4-carbon': 'gemini-4-carbon (网页: 4 Carbon - Code & complex work)',
+    'gemini-4-argon': 'gemini-4-argon (网页: 4 Argon)',
+};
+
 function renderModelsList(modelsSet) {
     const container = document.getElementById('modelsList');
     if (!container) return;
 
-    const models = Array.from(modelsSet).sort();
+    const models = Array.from(modelsSet);
     if (models.length === 0) {
         container.innerHTML = `<span class="text-muted">${t('accounts.noModels')}</span>`;
         return;
     }
 
-    // 安全：不再把 model 拼进 onclick 单引号 JS 字符串（escapeHtml 不转义单引号，无法防逸出），
-    // 改用 data-model 属性 + addEventListener，model 经 escapeAttr/escapeHtml 转义后写入
     container.innerHTML = models.map(model => `
-        <span class="model-tag" data-model="${escapeAttr(model)}">
-            <i class="fas fa-cube"></i> ${escapeHtml(model)}
+        <span class="model-tag" data-model="${escapeAttr(model)}" title="${escapeAttr(_WEB_MODEL_LABELS[model] || model)}">
+            <i class="fas fa-cube"></i> ${escapeHtml(_WEB_MODEL_LABELS[model] || model)}
         </span>
     `).join('');
     container.querySelectorAll('.model-tag').forEach(tag => {
@@ -378,15 +388,14 @@ function updatePlaygroundModels(modelsSet) {
     const select = document.getElementById('pg-model');
     if (!select) return;
 
-    const models = Array.from(modelsSet).sort();
+    const models = Array.from(modelsSet);
     if (models.length === 0) {
         select.innerHTML = `<option value="">${t('accounts.noModels')}</option>`;
         return;
     }
 
-    // 安全：model 转义后再拼入 option 的 value 属性与文本内容，防止属性逸出/标签注入
     select.innerHTML = models.map(model =>
-        `<option value="${escapeAttr(model)}">${escapeHtml(model)}</option>`
+        `<option value="${escapeAttr(model)}">${escapeHtml(_WEB_MODEL_LABELS[model] || model)}</option>`
     ).join('');
 }
 
@@ -479,6 +488,7 @@ async function loadAccounts() {
                     <span class="label">${t('accounts.models')}</span>
                     <span class="value">${(account.models || []).length || account.models_count || 0}</span>
                 </div>
+                ${_accountModelsSummaryRow(account)}
                 <div class="account-detail">
                     <span class="label">${t('accounts.lastSuccess')}</span>
                     <span class="value">${escapeHtml(formatDate(account.last_success_at))}</span>
@@ -490,6 +500,9 @@ async function loadAccounts() {
                     <span class="value text-muted">${_accountLastErrorText(account)}</span>
                 </div>` : ''}
                 <div class="account-actions">
+                    <button class="btn btn-sm btn-outline acc-models-btn" data-account-id="${idEsc}" data-account-label="${labelEsc}">
+                        <i class="fas fa-cubes"></i> 网页端模型
+                    </button>
                     <button class="btn btn-sm btn-outline acc-check-btn" data-account-id="${idEsc}">
                         <i class="fas fa-heartbeat"></i> ${t('accounts.check')}
                     </button>
@@ -505,6 +518,9 @@ async function loadAccounts() {
         }).join('');
 
         // 通过 dataset 取回原始（已解码）值绑定事件，避免用户数据出现在 inline JS 字符串里
+        container.querySelectorAll('.acc-models-btn').forEach(btn => {
+            btn.addEventListener('click', () => openAccountModelsModal(btn.dataset.accountId, btn.dataset.accountLabel || ''));
+        });
         container.querySelectorAll('.acc-check-btn').forEach(btn => {
             btn.addEventListener('click', () => checkAccount(btn.dataset.accountId));
         });
@@ -513,6 +529,9 @@ async function loadAccounts() {
         });
         container.querySelectorAll('.acc-remove-btn').forEach(btn => {
             btn.addEventListener('click', () => removeAccount(btn.dataset.accountId));
+        });
+        container.querySelectorAll('[data-toggle-keepalive]').forEach(badge => {
+            badge.addEventListener('click', () => toggleAccountKeepaliveMode(badge.dataset.toggleKeepalive, badge.dataset.currentMode));
         });
     } catch (error) {
         console.error('加载账号列表失败:', error);
@@ -553,6 +572,87 @@ async function removeAccount(accountId) {
     }
 }
 
+function parseRawCookiesInput(raw) {
+    const text = (raw || '').trim();
+    if (!text) return {};
+    const out = {};
+    // 1. JSON array (EditThisCookie / Cookie-Editor export) or JSON object
+    if (text.startsWith('[') || text.startsWith('{')) {
+        try {
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                    if (item && typeof item.name === 'string' && typeof item.value === 'string') {
+                        if (!item.name.startsWith('__Host-')) out[item.name.trim()] = item.value.trim();
+                    }
+                }
+                return out;
+            } else if (parsed && typeof parsed === 'object') {
+                for (const [k, v] of Object.entries(parsed)) {
+                    if (k && typeof v === 'string' && !k.startsWith('__Host-')) {
+                        out[k.trim()] = v.trim();
+                    }
+                }
+                return out;
+            }
+        } catch (e) {}
+    }
+    // 2. HTTP Header / cURL / semicolon-separated string
+    let cleaned = text.replace(/^cookie\s*:\s*/i, '');
+    const curlMatch = cleaned.match(/(?:-H|--header|-b|--cookie)\s+['"](?:cookie\s*:\s*)?([^'"]+)['"]/i);
+    if (curlMatch) cleaned = curlMatch[1];
+    for (const part of cleaned.split(/[;\r\n]+/)) {
+        const eq = part.indexOf('=');
+        if (eq <= 0) continue;
+        const k = part.slice(0, eq).trim();
+        const v = part.slice(eq + 1).trim();
+        if (k && v && !k.startsWith('__Host-') && !/\s/.test(k)) {
+            out[k] = v;
+        }
+    }
+    return out;
+}
+
+function bindRawCookieAutoFill(textareaId, psidId, psidtsId, statusId) {
+    const ta = document.getElementById(textareaId);
+    if (!ta) return;
+    ta.addEventListener('input', () => {
+        const map = parseRawCookiesInput(ta.value);
+        const count = Object.keys(map).length;
+        const statusEl = document.getElementById(statusId);
+        if (map['__Secure-1PSID']) {
+            const psidEl = document.getElementById(psidId);
+            if (psidEl) psidEl.value = map['__Secure-1PSID'];
+        }
+        if (map['__Secure-1PSIDTS']) {
+            const psidtsEl = document.getElementById(psidtsId);
+            if (psidtsEl) psidtsEl.value = map['__Secure-1PSIDTS'];
+        }
+        if (statusEl) {
+            if (count > 0) {
+                statusEl.textContent = `✓ 已智能解析 ${count} 个 Google Cookie 字段（含伴生 Cookie，支持服务端独立轮换保活）`;
+                statusEl.style.color = '#10b981';
+            } else {
+                statusEl.textContent = '';
+            }
+        }
+    });
+}
+
+async function toggleAccountKeepaliveMode(accountId, currentMode) {
+    if (!accountId) return;
+    const nextMode = currentMode === 'browser' ? 'server' : 'browser';
+    const label = nextMode === 'server' ? '服务端自动轮换保活 (server)' : '浏览器插件保活 (browser)';
+    try {
+        await apiCall('PUT', `/admin/accounts/${encodeURIComponent(accountId)}/keepalive-mode`, { mode: nextMode });
+        showToast(`已切换为：${label}`, 'success');
+        await loadAccounts();
+        await loadDashboard();
+    } catch (e) {
+        showToast(`切换保活模式失败: ${e.message}`, 'error');
+    }
+}
+
 function openAddAccountModal() {
     const modal = document.getElementById('addAccountModal');
     if (modal) modal.classList.add('active');
@@ -562,24 +662,32 @@ function closeAddAccountModal() {
     const modal = document.getElementById('addAccountModal');
     if (modal) {
         modal.classList.remove('active');
-        const inputs = modal.querySelectorAll('input');
+        const inputs = modal.querySelectorAll('input, textarea');
         inputs.forEach(input => { input.value = ''; });
+        const st = document.getElementById('add-raw-cookie-status');
+        if (st) st.textContent = '';
     }
 }
 
 async function submitAddAccount() {
-    const psid = document.getElementById('add-psid')?.value.trim();
-    const psidts = document.getElementById('add-psidts')?.value.trim() || '';
+    const rawText = document.getElementById('add-raw-cookie')?.value.trim() || '';
+    const extraCookies = parseRawCookiesInput(rawText);
+    const psid = document.getElementById('add-psid')?.value.trim() || extraCookies['__Secure-1PSID'] || '';
+    const psidts = document.getElementById('add-psidts')?.value.trim() || extraCookies['__Secure-1PSIDTS'] || '';
     const label = document.getElementById('add-label')?.value.trim() || '';
 
     if (!psid) {
-        showToast('请填写 __Secure-1PSID', 'warning');
+        showToast('请填写 __Secure-1PSID 或粘贴完整 Cookie', 'warning');
         return;
     }
 
     try {
         showToast(t('accounts.adding'), 'info');
-        await apiCall('POST', '/admin/accounts', { psid, psidts, label });
+        const payload = { psid, psidts, label };
+        if (Object.keys(extraCookies).length > 0) {
+            payload.cookies = extraCookies;
+        }
+        await apiCall('POST', '/admin/accounts', payload);
         showToast(t('accounts.added'), 'success');
         closeAddAccountModal();
         await loadAccounts();
@@ -607,18 +715,180 @@ function closeUpdateCookieModal() {
     const modal = document.getElementById('updateCookieModal');
     if (modal) {
         modal.classList.remove('active');
-        const inputs = modal.querySelectorAll('input');
+        const inputs = modal.querySelectorAll('input, textarea');
         inputs.forEach(input => { input.value = ''; });
+        const st = document.getElementById('update-raw-cookie-status');
+        if (st) st.textContent = '';
     }
     updateCookieAccountId = null;
 }
 
+// ============================================================================
+// Account Web Models & Task Mode Modal
+// ============================================================================
+
+let currentModelsAccountId = null;
+let currentModelsAccountLabel = '';
+
+function _accountModelsSummaryRow(account) {
+    const caps = account?.model_capabilities;
+    if (!caps || !Array.isArray(caps.models)) return '';
+    const pills = caps.models.map(m => {
+        if (m.available) {
+            return `<span class="acc-model-pill available" title="${escapeAttr(m.web_title + ' — 已解锁 (' + m.id + ')')}"><i class="fas fa-check-circle"></i> ${escapeHtml(m.web_name)}</span>`;
+        }
+        return `<span class="acc-model-pill locked" title="${escapeAttr(m.lock_reason || '未解锁')}"><i class="fas fa-lock"></i> ${escapeHtml(m.web_name)}</span>`;
+    }).join('');
+    const taskAvail = caps.modes?.task?.available;
+    const taskBadge = taskAvail
+        ? `<span class="acc-model-pill available" title="网页版 Task 任务模式已解锁"><i class="fas fa-tasks"></i> Task模式: 可用</span>`
+        : `<span class="acc-model-pill locked" title="${escapeAttr(caps.modes?.task?.description || '普通账号受限')}"><i class="fas fa-lock"></i> Task模式: 受限</span>`;
+    return `
+                <div class="account-detail" style="flex-direction: column; align-items: flex-start;">
+                    <span class="label">网页版模型权限 (${escapeHtml(caps.tier_label || 'Free')})</span>
+                    <div class="acc-models-badges">${pills}${taskBadge}</div>
+                </div>`;
+}
+
+function _renderAccountModelsModalContent(data) {
+    const models = Array.isArray(data?.models) ? data.models : [];
+    const chatMode = data?.modes?.chat || {};
+    const taskMode = data?.modes?.task || {};
+    const thinkingLevels = Array.isArray(data?.thinking_levels) ? data.thinking_levels : [];
+
+    const itemsHtml = models.map(m => {
+        const isAvail = Boolean(m.available);
+        const iconHtml = isAvail
+            ? '<i class="fas fa-check" style="color: #34a853;"></i>'
+            : '<i class="fas fa-lock" style="color: #fbbc04;"></i>';
+        const lockNote = !isAvail && m.lock_reason
+            ? `<div class="web-picker-sub" style="color: #fbbc04;"><i class="fas fa-info-circle"></i> ${escapeHtml(m.lock_reason)}</div>`
+            : '';
+        const modeTags = [];
+        if (m.modes?.chat) modeTags.push('<span class="badge badge-success" style="font-size:0.7rem;">Chat 可用</span>');
+        if (m.modes?.task) modeTags.push('<span class="badge badge-info" style="font-size:0.7rem;">Task 可用</span>');
+        if (!isAvail) modeTags.push('<span class="badge badge-warning" style="font-size:0.7rem;">🔒 需订阅解锁</span>');
+
+        return `
+            <div class="web-picker-item ${isAvail ? '' : 'is-locked'}">
+                <div class="web-picker-item-left">
+                    <div class="web-picker-icon">${iconHtml}</div>
+                    <div>
+                        <div class="web-picker-title">${escapeHtml(m.web_title || m.web_name)}</div>
+                        <div class="web-picker-sub">${escapeHtml(m.web_name)} · ${escapeHtml(m.description || '')}</div>
+                        ${lockNote}
+                    </div>
+                </div>
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:0.35rem;">
+                    <span class="web-picker-api-id" data-copy-model="${escapeAttr(m.id)}" title="点击复制 API 模型名">${escapeHtml(m.id)} <i class="far fa-copy"></i></span>
+                    <div>${modeTags.join(' ')}</div>
+                </div>
+            </div>`;
+    }).join('');
+
+    const thinkingHtml = thinkingLevels.map(lvl =>
+        `<span class="web-picker-api-id" data-copy-model="${escapeAttr('gemini-4-neon@think=' + lvl.id)}" title="点击复制带思考级别的模型名">@think=${escapeHtml(lvl.id)} (${escapeHtml(lvl.label)})</span>`
+    ).join(' ');
+
+    return `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem; flex-wrap:wrap; gap:0.5rem;">
+            <div>
+                <strong>账号级别：</strong>
+                <span class="badge ${data?.tier === 'free' ? 'badge-info' : 'badge-success'}">${escapeHtml(data?.tier_label || '普通账号')}</span>
+                <span class="text-muted" style="font-size:0.8rem; margin-left:0.5rem;">策略: ${escapeHtml(data?.policy_name || 'launch_free_policy')} (档位 Capacity=${escapeHtml(String(data?.capacity ?? 1))})</span>
+            </div>
+            <div>
+                ${data?.is_healthy ? '<span class="badge badge-success">会话在线</span>' : '<span class="badge badge-danger">会话未激活/已过期</span>'}
+            </div>
+        </div>
+
+        <!-- 还原网页版 Gemini 下拉菜单视图 -->
+        <div class="web-picker-card">
+            <div class="web-picker-header">
+                <span style="font-weight:600; font-size:0.9rem;"><i class="fas fa-globe"></i> 网页版 Gemini 模型选择器菜单还原</span>
+                <span style="font-size:0.75rem; color:#9aa0a6;">点击右侧蓝色模型 ID 可直接复制</span>
+            </div>
+            ${itemsHtml}
+            <div class="web-picker-divider"></div>
+            <div class="web-picker-item">
+                <div class="web-picker-item-left">
+                    <div class="web-picker-icon"><i class="fas fa-sliders-h" style="color:#8ab4f8;"></i></div>
+                    <div>
+                        <div class="web-picker-title">Tingkat penalaran (推理思考级别 / Thinking Level)</div>
+                        <div class="web-picker-sub">适用于 4 Hydrogen / 4 Neon 等思考模型，可通过 API 参数 reasoning_effort 或模型名后缀调用：</div>
+                        <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.45rem;">${thinkingHtml}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat 模式 vs Task 模式说明 -->
+        <div class="mode-matrix-grid">
+            <div class="mode-matrix-box">
+                <h5>
+                    <span><i class="fas fa-comments"></i> ${escapeHtml(chatMode.label || 'Chat 对话模式')}</span>
+                    <span class="badge badge-success">已解锁</span>
+                </h5>
+                <p>${escapeHtml(chatMode.description || '')}</p>
+            </div>
+            <div class="mode-matrix-box">
+                <h5>
+                    <span><i class="fas fa-tasks"></i> ${escapeHtml(taskMode.label || 'Task 任务模式')}</span>
+                    ${taskMode.available ? '<span class="badge badge-success">已解锁</span>' : '<span class="badge badge-warning">🔒 普通账号受限</span>'}
+                </h5>
+                <p>${escapeHtml(taskMode.description || '')}</p>
+            </div>
+        </div>
+    `;
+}
+
+async function openAccountModelsModal(accountId, label, refresh = false) {
+    currentModelsAccountId = accountId;
+    currentModelsAccountLabel = label || accountId;
+    const modal = document.getElementById('accountModelsModal');
+    const title = document.getElementById('accountModelsTitle');
+    const body = document.getElementById('accountModelsBody');
+    if (title) title.textContent = `网页端模型与 Task 模式 — ${currentModelsAccountLabel}`;
+    if (body) {
+        body.innerHTML = `<div style="text-align:center; padding:2rem;"><i class="fas fa-spinner fa-spin"></i> ${refresh ? '正在向 Google 实时探测账号模型权限...' : '正在加载模型列表...'}</div>`;
+    }
+    if (modal) modal.classList.add('active');
+
+    try {
+        const url = `/admin/accounts/${encodeURIComponent(accountId)}/models${refresh ? '?refresh=true' : ''}`;
+        const data = await apiCall('GET', url);
+        if (body) {
+            body.innerHTML = _renderAccountModelsModalContent(data);
+            body.querySelectorAll('[data-copy-model]').forEach(el => {
+                el.addEventListener('click', () => copyModel(el.dataset.copyModel));
+            });
+        }
+        if (refresh) {
+            showToast('已刷新账号模型与 Task 模式状态', data.is_healthy ? 'success' : 'warning');
+            await loadAccounts();
+            await loadDashboard();
+        }
+    } catch (error) {
+        if (body) {
+            body.innerHTML = `<div class="text-danger" style="padding:1rem;">获取失败: ${escapeHtml(error.message)}</div>`;
+        }
+    }
+}
+
+function closeAccountModelsModal() {
+    const modal = document.getElementById('accountModelsModal');
+    if (modal) modal.classList.remove('active');
+    currentModelsAccountId = null;
+}
+
 async function submitUpdateCookie() {
-    const psid = document.getElementById('update-psid')?.value.trim();
-    const psidts = document.getElementById('update-psidts')?.value.trim() || '';
+    const rawText = document.getElementById('update-raw-cookie')?.value.trim() || '';
+    const extraCookies = parseRawCookiesInput(rawText);
+    const psid = document.getElementById('update-psid')?.value.trim() || extraCookies['__Secure-1PSID'] || '';
+    const psidts = document.getElementById('update-psidts')?.value.trim() || extraCookies['__Secure-1PSIDTS'] || '';
 
     if (!psid) {
-        showToast('请填写 __Secure-1PSID', 'warning');
+        showToast('请填写 __Secure-1PSID 或粘贴完整 Cookie', 'warning');
         return;
     }
 
@@ -628,9 +898,13 @@ async function submitUpdateCookie() {
     }
 
     try {
-        showToast('正在更新 Cookie...', 'info');
-        await apiCall('PUT', `/admin/accounts/${updateCookieAccountId}/cookies`, { psid, psidts });
-        showToast('Cookie 更新成功', 'success');
+        showToast('正在更新 Cookie 并切换为服务端自动轮换保活...', 'info');
+        const payload = { psid, psidts };
+        if (Object.keys(extraCookies).length > 0) {
+            payload.cookies = extraCookies;
+        }
+        await apiCall('PUT', `/admin/accounts/${updateCookieAccountId}/cookies`, payload);
+        showToast('Cookie 更新成功（已启用服务端自动轮换保活）', 'success');
         closeUpdateCookieModal();
         await loadAccounts();
         await loadDashboard();
@@ -810,7 +1084,7 @@ function _pgThinkingEffort(value) {
 // 设置页「默认思考档位」（含 off）在生产上的真实速度，思考内容按规定不回传。
 function _pgBuildChatRequest(model, messages, conversationId, thinkingLevel) {
     const body = {
-        model: model || 'gemini-flash',
+        model: model || 'gemini-4-hydrogen',
         messages: [...messages],
         stream: true
     };
@@ -855,7 +1129,18 @@ async function sendPlaygroundRequest() {
     }
     _pgMessages.push({ role: 'user', content: userContent });
 
-    const imgHtml = _pgImages.map(img => `<img src="${img.dataUrl}" class="chat-img" alt="${escapeHtml(img.name)}">`).join('');
+    const imgHtml = _pgImages.map(img => {
+        if (img.dataUrl.startsWith('data:video/')) {
+            return `<video src="${img.dataUrl}" class="chat-img" controls style="max-width:240px;border-radius:8px;display:block;margin-top:6px"></video>`;
+        }
+        if (img.dataUrl.startsWith('data:audio/')) {
+            return `<audio src="${img.dataUrl}" controls style="max-width:240px;display:block;margin-top:6px"></audio>`;
+        }
+        if (img.dataUrl.startsWith('data:image/')) {
+            return `<img src="${img.dataUrl}" class="chat-img" alt="${escapeHtml(img.name)}">`;
+        }
+        return `<div style="font-size:12px;margin-top:6px;padding:4px 8px;background:rgba(0,0,0,0.08);border-radius:6px"><i class="fas fa-file"></i> ${escapeHtml(img.name)}</div>`;
+    }).join('');
     const userMsg = document.createElement('div');
     userMsg.className = 'chat-message user';
     userMsg.innerHTML = `
@@ -1070,9 +1355,15 @@ function clearPlayground() {
 function _renderPgImagePreview() {
     const box = document.getElementById('pg-image-preview');
     if (!box) return;
-    box.innerHTML = _pgImages.map((img, i) =>
-        `<span class="pg-img-thumb"><img src="${img.dataUrl}" alt="${escapeHtml(img.name)}"><button type="button" class="pg-img-del" data-idx="${i}">&times;</button></span>`
-    ).join('');
+    box.innerHTML = _pgImages.map((img, i) => {
+        let thumb = `<img src="${img.dataUrl}" alt="${escapeHtml(img.name)}">`;
+        if (img.dataUrl.startsWith('data:video/')) {
+            thumb = `<video src="${img.dataUrl}" muted style="width:100%;height:100%;object-fit:cover"></video>`;
+        } else if (!img.dataUrl.startsWith('data:image/')) {
+            thumb = `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:11px;padding:4px;text-align:center;word-break:break-all">${escapeHtml(img.name)}</span>`;
+        }
+        return `<span class="pg-img-thumb" title="${escapeHtml(img.name)}">${thumb}<button type="button" class="pg-img-del" data-idx="${i}">&times;</button></span>`;
+    }).join('');
     box.querySelectorAll('.pg-img-del').forEach(btn => {
         btn.addEventListener('click', () => {
             _pgImages.splice(parseInt(btn.dataset.idx), 1);
@@ -1083,7 +1374,6 @@ function _renderPgImagePreview() {
 
 function _handlePgImageSelect(files) {
     for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
         const reader = new FileReader();
         reader.onload = (e) => {
             _pgImages.push({ dataUrl: e.target.result, name: file.name });
@@ -1363,6 +1653,19 @@ function initEventListeners() {
         checkUpdateBtn.addEventListener('click', handleCheckUpdate);
     }
 
+    // Account models modal buttons
+    document.getElementById('closeAccountModelsModal')?.addEventListener('click', closeAccountModelsModal);
+    document.getElementById('closeAccountModelsFooterBtn')?.addEventListener('click', closeAccountModelsModal);
+    document.getElementById('refreshAccountModelsBtn')?.addEventListener('click', () => {
+        if (currentModelsAccountId) {
+            openAccountModelsModal(currentModelsAccountId, currentModelsAccountLabel, true);
+        }
+    });
+
+    // Bind raw cookie paste auto-fill
+    bindRawCookieAutoFill('add-raw-cookie', 'add-psid', 'add-psidts', 'add-raw-cookie-status');
+    bindRawCookieAutoFill('update-raw-cookie', 'update-psid', 'update-psidts', 'update-raw-cookie-status');
+
     // Mobile menu toggle
     const mobileToggle = document.getElementById('mobileMenuToggle');
     if (mobileToggle) {
@@ -1406,6 +1709,8 @@ window.app = {
     closeAddAccountModal,
     openUpdateCookieModal,
     closeUpdateCookieModal,
+    openAccountModelsModal,
+    closeAccountModelsModal,
     sendPlaygroundRequest,
     clearPlayground,
     copyModel,

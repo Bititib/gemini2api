@@ -541,7 +541,7 @@ async def chat_completions(req: ChatRequest, request: Request):
         if gem_info:
             gem_id = gem_info.get("gem_id")
             gem_account_id = gem_info.get("account_id") or None
-            resolved_model = gem_info.get("base_model") or "gemini-pro"
+            resolved_model = gem_info.get("base_model") or "gemini-4-neon"
 
     # 访问密钥限定模型时在此闸断（原名/解析后名任一命中即放行）；未限定则零开销返回。
     ensure_model_allowed(req.model, resolved_model)
@@ -1266,11 +1266,11 @@ async def images_generations(req: ImageGenerationRequest):
     else:
         prompt = raw_prompt
 
-    requested_model = req.model or "gemini-pro"
+    requested_model = req.model or "gemini-4-neon"
     ensure_model_allowed(requested_model)
     model = _resolve_model(requested_model)
     try:
-        result = await gemini_client.generate(prompt, req.model or "gemini-pro")
+        result = await gemini_client.generate(prompt, req.model or "gemini-4-neon")
     except GENERATION_ERRORS as e:
         if isinstance(e, (RuntimeError, ValueError)):
             # 既有口径不变：这两类在生图接口上一直是 500 api_error

@@ -25,7 +25,7 @@ class UpdateGemRequest(BaseModel):
 class GemMappingRequest(BaseModel):
     model_name: str
     gem_id: str
-    base_model: str = "gemini-pro"
+    base_model: str = "gemini-4-neon"
     account_id: str
 
 

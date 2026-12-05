@@ -42,6 +42,8 @@ class PersistentCookieJar:
             self._cleanup_expired()
             result = {}
             for cookie in self._cookies.values():
+                if cookie.name.startswith("__Host-"):
+                    continue
                 if domain in cookie.domain or cookie.domain.endswith(domain):
                     result[cookie.name] = cookie.value
             return result
@@ -98,6 +100,8 @@ class PersistentCookieJar:
             return
         changed = False
         for name, value in self._iter_response_cookies(response.cookies):
+            if name.startswith("__Host-"):
+                continue
             with self._lock:
                 # 空值视为服务端删除指令：删除而非用空值覆盖有效凭据 Cookie。
                 if not value:
@@ -131,6 +135,8 @@ class PersistentCookieJar:
                 parsed = self._parse_set_cookie_header(sc)
                 if parsed:
                     cn, cv, expires = parsed
+                    if cn.startswith("__Host-"):
+                        continue
                     with self._lock:
                         # 删除指令（空值 / Max-Age<=0 / Expires 已过期）：删除现有 Cookie，
                         # 绝不用空值或已过期值覆盖仍有效的认证 Cookie（VULN-010 写容错）。

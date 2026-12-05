@@ -171,7 +171,7 @@ async def create_message(req: ClaudeRequest, request: Request):
         if gem_info:
             gem_id = gem_info.get("gem_id")
             gem_account_id = gem_info.get("account_id") or None
-            resolved_model = gem_info.get("base_model") or "gemini-pro"
+            resolved_model = gem_info.get("base_model") or "gemini-4-neon"
 
     ensure_model_allowed(req.model, resolved_model)
 

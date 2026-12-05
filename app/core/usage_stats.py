@@ -114,7 +114,7 @@ class UsageStatsStore:
             tmp = self._file_path.with_suffix(".tmp")
             payload = {"version": 1, "baseline": self._baseline, "snapshots": self._snapshots}
             tmp.write_text(json.dumps(payload, ensure_ascii=False))
-            tmp.rename(self._file_path)
+            tmp.replace(self._file_path)
         except Exception as e:
             logger.error(f"[UsageStats] Save failed: {e}")
 
