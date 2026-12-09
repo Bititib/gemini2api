@@ -12,6 +12,7 @@ Gemini Web 文件/图片上传模块。
 """
 import asyncio
 import logging
+import os
 
 from app.utils.net_guard import is_safe_url, resolve_redirect_location
 
@@ -19,7 +20,9 @@ logger = logging.getLogger(__name__)
 
 UPLOAD_URL = "https://content-push.googleapis.com/upload"
 
-MAX_REMOTE_SIZE = 20 * 1024 * 1024  # 远程 URL 下载上限 20MB
+MAX_REMOTE_SIZE = int(os.environ.get("MAX_REMOTE_SIZE_MB", "200")) * 1024 * 1024  # 远程 URL 下载上限（默认 200MB，支持长视频）
+REMOTE_FETCH_TIMEOUT = int(os.environ.get("REMOTE_FETCH_TIMEOUT", "180"))  # 远程下载超时（秒）
+UPLOAD_TIMEOUT = int(os.environ.get("UPLOAD_TIMEOUT", "300"))  # 上传到 Google 超时（秒）
 MAX_REMOTE_REDIRECTS = 5  # 手动跟随重定向的最大跳数，防 SSRF 重定向链绕过
 
 
@@ -36,8 +39,8 @@ def _new_remote_session(impersonate: str | None = None):
     from curl_cffi.requests import AsyncSession
 
     if impersonate:
-        return AsyncSession(impersonate=impersonate, timeout=30)
-    return AsyncSession(timeout=30)
+        return AsyncSession(impersonate=impersonate, timeout=REMOTE_FETCH_TIMEOUT)
+    return AsyncSession(timeout=REMOTE_FETCH_TIMEOUT)
 
 
 async def _resolve_bytes(att: dict, impersonate: str | None = None) -> tuple[bytes, str, str] | None:
@@ -106,7 +109,7 @@ async def _safe_remote_get(http, url: str):
         if not is_safe_url(current):
             logger.warning(f"[upload] blocked unsafe remote url: {current[:80]}")
             return None
-        resp = await http.get(current, timeout=30, allow_redirects=False)
+        resp = await http.get(current, timeout=REMOTE_FETCH_TIMEOUT, allow_redirects=False)
         # 3xx：取 Location，解析为绝对地址后回到循环顶部重新校验再跟随
         if 300 <= resp.status_code < 400:
             location = resp.headers.get("location")
@@ -167,7 +170,7 @@ async def _upload_once(http, cookies: dict, push_id: str, data: bytes, filename:
             multipart=mime_form,
             cookies=cookies,
             headers=headers,
-            timeout=60,
+            timeout=UPLOAD_TIMEOUT,
         )
         if resp.status_code != 200:
             logger.error(f"[upload] {filename} returned {resp.status_code}: {resp.text[:160]}")
